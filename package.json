@@ -14,20 +14,18 @@
     "@aws-sdk/client-s3": "^3.489.0",
     "@aws-sdk/client-sts": "^3.489.0",
     "@babel/core": "^7.8.4",
-    "@babel/preset-env": "^7.8.4",
+    "@babel/preset-env": "^7.29.17",
     "@vercel/ncc": "^0.38.1",
     "babel-eslint": "^10.0.3",
-    "babel-jest": "^25.1.0",
     "eslint": "^3.2.2",
     "eslint-config-prettier": "^6.7.0",
     "eslint-plugin-prettier": "^3.1.2",
     "eslint-scope": "^5.0.0",
-    "exec-chainable": "0.0.3",
-    "jest": "^25.1.0"
+    "exec-chainable": "0.0.3"
   },
   "scripts": {
     "lint": "eslint lambda/*.js test/*.js",
-    "test": "jest",
+    "test": "node --test",
     "bundle": "ncc build lambda/index.js -o dist -e aws-sdk -s && (cd dist; zip front-pressed-lambda.zip *)",
     "start": "node lambda/index.js"
   },

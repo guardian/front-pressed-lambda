@@ -1,13 +1,13 @@
-import kinesisEvent from "./fixtures/kinesisEvent.fixture";
-import errorParser from "../lambda/util/errorParser";
-import { ERROR_THRESHOLD, storeEvents } from "../lambda/index";
-// import { get } from "simple-get-promise";
+import assert from "node:assert/strict";
+import { beforeEach, describe, it, mock, skip } from "node:test";
+import kinesisEvent from "./fixtures/kinesisEvent.fixture.js";
+import errorParser from "../lambda/util/errorParser.js";
+import { ERROR_THRESHOLD, storeEvents } from "../lambda/index.js";
+import config from "../test/test-config.json" with { type: 'json' };
 
 const SHOW_LOGS = false;
 
 const date = new Date("2016-03-24").toISOString();
-
-const config = require("../test/test-config.json");
 
 async function invoke(event, dynamo, post, prod, today) {
   const logger = SHOW_LOGS
@@ -101,13 +101,13 @@ describe("handler", () => {
     const topLevelError = "Some(my.test.error: error)";
     const error = topLevelError + " There was an error";
     const parsedError = errorParser.parse(error);
-    expect(parsedError).toEqual(topLevelError);
+    assert.equal(parsedError, topLevelError);
   });
 
   it("error without parenthesis gets parsed correctly", () => {
     const error = " There was an error";
     const parsedError = errorParser.parse(error);
-    expect(parsedError).toEqual(error);
+    assert.equal(parsedError, error);
   });
 
   describe("storeEvents", () => {
@@ -119,29 +119,31 @@ describe("handler", () => {
 
     beforeEach(() => {
       dynamo = mockedDynamoClient(true, "live");
-      updateItemSpy = jest.spyOn(dynamo, "updateItem");
-      getItemSpy = jest.spyOn(dynamo, "getItem");
-      postSpy = jest.fn();
+      updateItemSpy = mock.method(dynamo, "updateItem");
+      getItemSpy = mock.method(dynamo, "getItem");
+      postSpy = mock.fn();
     });
 
     it("front pressed correctly is stored correctly", async () => {
-      await invoke(kinesisEvent.withoutError, dynamo, jest.fn(), false, today);
-      expect(updateItemSpy).toHaveBeenCalledWith(
-        updateItemParams(true, "draft")
+      await invoke(kinesisEvent.withoutError, dynamo, mock.fn(), false, today);
+      assert.deepEqual(
+        updateItemSpy.mock.calls[0].arguments,
+        [updateItemParams(true, "draft")],
       );
     });
 
     it("front pressed error is stored correctly", async () => {
-      await invoke(kinesisEvent.withError, dynamo, jest.fn(), false, today);
+      await invoke(kinesisEvent.withError, dynamo, mock.fn(), false, today);
 
-      expect(updateItemSpy).toHaveBeenCalledWith(
-        updateItemParams(false, "draft")
+      assert.deepEqual(
+        updateItemSpy.mock.calls[0].arguments,
+        [updateItemParams(false, "draft")],
       );
     });
 
     it("alert PagerDuty when error count is above threshold on PROD and live", async () => {
       dynamo = mockedDynamoClient(true, "live");
-      dynamo.getItem = jest.fn(() =>
+      dynamo.getItem = mock.fn(() =>
         promisify(
           getItemResponse(
             ["someFront"],
@@ -149,9 +151,9 @@ describe("handler", () => {
           )
         )
       );
-      getItemSpy = jest.spyOn(dynamo, "getItem");
-      updateItemSpy = jest.spyOn(dynamo, "updateItem");
-      getItemSpy = jest.spyOn(dynamo, "getItem");
+      getItemSpy = mock.method(dynamo, "getItem");
+      updateItemSpy = mock.method(dynamo, "updateItem");
+      getItemSpy = mock.method(dynamo, "getItem");
 
       await invoke(
         kinesisEvent.withoutError,
@@ -161,19 +163,24 @@ describe("handler", () => {
         today
       ).catch(err => console.error(err));
 
-      expect(getItemSpy).toHaveBeenCalledWith({
-        Key: { error: { S: "someMessage" } },
-        TableName: "codeErrTableName"
-      });
-
-      expect(updateItemSpy).toHaveBeenCalledWith(
-        updateItemParams(true, "draft")
+      assert.deepEqual(
+        getItemSpy.mock.calls[0].arguments,
+        [{
+          Key: { error: { S: "someMessage" } },
+          TableName: "codeErrTableName"
+        }]
       );
 
-      expect(postSpy).toHaveBeenCalledTimes(1);
-      const postParamsBody = JSON.parse(postSpy.mock.calls[0][0].body);
-      expect(postParamsBody.event_type).toEqual("trigger");
-      expect(postSpy.mock.calls[0][0].url).toEqual(
+      assert.deepEqual(
+        updateItemSpy.mock.calls[0].arguments,
+        [updateItemParams(true, "draft")],
+      );
+
+      assert.equal(postSpy.mock.callCount(), 1);
+      const postParamsBody = JSON.parse(postSpy.mock.calls[0].arguments[0].body);
+      assert.equal(postParamsBody.event_type, "trigger");
+      assert.equal(
+        postSpy.mock.calls[0].arguments[0].url,
         "https://events.pagerduty.com/generic/2010-04-15/create_event.json"
       );
     });
@@ -181,77 +188,84 @@ describe("handler", () => {
     it("does not alert PagerDuty on CODE even when error count is above threshold", () => {
       invoke(kinesisEvent.withoutError, dynamo, postSpy, false, today);
 
-      expect(getItemSpy).not.toHaveBeenCalled();
-      expect(updateItemSpy).toHaveBeenCalledWith(
-        updateItemParams(true, "draft")
+      assert.equal(getItemSpy.mock.callCount(), 0);
+      assert.deepEqual(
+        updateItemSpy.mock.calls[0].arguments,
+        [updateItemParams(true, "draft")],
       );
-      expect(postSpy).not.toHaveBeenCalled();
+      assert.equal(postSpy.mock.callCount(), 0);
     });
 
     it("does not get items if error count is below threshold", () => {
       invoke(kinesisEvent.withoutError, dynamo, postSpy, false, today);
 
-      expect(getItemSpy).not.toHaveBeenCalled();
+      assert.equal(getItemSpy.mock.callCount(), 0);
 
-      expect(updateItemSpy).toHaveBeenCalledWith(
-        updateItemParams(true, "draft")
+      assert.deepEqual(
+        updateItemSpy.mock.calls[0].arguments,
+        [updateItemParams(true, "draft")],
       );
 
-      expect(postSpy).not.toHaveBeenCalled();
+      assert.equal(postSpy.mock.callCount(), 0);
     });
 
     it("does not alert PagerDuty on DRAFT even when error count is above threshold", () => {
       invoke(kinesisEvent.withoutError, dynamo, postSpy, false, today);
 
-      expect(postSpy).not.toHaveBeenCalled();
-      expect(updateItemSpy).toHaveBeenCalledWith(
-        updateItemParams(true, "draft")
+      assert.equal(postSpy.mock.callCount(), 0);
+      assert.deepEqual(
+        updateItemSpy.mock.calls[0].arguments,
+        [updateItemParams(true, "draft")],
       );
     });
 
     it("alert PagerDuty when seeing a new error", async () => {
-      dynamo.getItem = jest.fn(() => promisify({}, true));
-      dynamo.putItem = jest.fn(() => promisify({}, false));
-      getItemSpy = jest.spyOn(dynamo, "getItem");
-      putItemSpy = jest.spyOn(dynamo, "putItem");
+      dynamo.getItem = mock.fn(() => promisify({}, true));
+      dynamo.putItem = mock.fn(() => promisify({}, false));
+      getItemSpy = mock.method(dynamo, "getItem");
+      putItemSpy = mock.method(dynamo, "putItem");
 
       await invoke(kinesisEvent.withoutError, dynamo, postSpy, true, today);
 
-      expect(updateItemSpy).toHaveBeenCalledTimes(1);
-      expect(updateItemSpy).toHaveBeenCalledWith(
-        updateItemParams(true, "draft")
+      assert.equal(updateItemSpy.mock.callCount(), 1);
+      assert.deepEqual(
+        updateItemSpy.mock.calls[0].arguments,
+        [updateItemParams(true, "draft")],
       );
-      expect(getItemSpy).toHaveBeenCalled();
-      expect(putItemSpy).toHaveBeenCalledTimes(1);
-      expect(putItemSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          Item: expect.objectContaining({
+      assert.ok(getItemSpy.mock.callCount() > 0);
+      assert.equal(putItemSpy.mock.callCount(), 1);
+      assert.partialDeepStrictEqual(
+        putItemSpy.mock.calls[0].arguments,
+        [{
+          Item: {
             affectedFronts: { SS: ["someFrontId"] },
             error: { S: "someMessage" },
             lastSeen: { N: today.valueOf().toString() }
-          }),
+          },
           TableName: "codeErrTableName"
-        })
+        }],
       );
 
-      expect(postSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
+      assert.partialDeepStrictEqual(
+        postSpy.mock.calls[0].arguments,
+        [{
           url:
             "https://events.pagerduty.com/generic/2010-04-15/create_event.json"
-        })
+        }],
       );
-      expect(JSON.parse(postSpy.mock.calls[0][0].body)).toEqual(
-        expect.objectContaining({
+      assert.partialDeepStrictEqual(
+        JSON.parse(postSpy.mock.calls[0].arguments[0].body),
+        {
           service_key: "pagerdutyKey",
           event_type: "trigger",
           incident_key: "someMessage",
           description: "Front someFrontId failed pressing"
-        })
+        },
       );
     });
 
     it("alert PagerDuty when seeing an old error", async () => {
-      dynamo.getItem = jest.fn(() =>
+      dynamo.getItem = mock.fn(() =>
         promisify({
           Item: {
             error: { S: "error" },
@@ -260,112 +274,119 @@ describe("handler", () => {
           }
         })
       );
-      getItemSpy = jest.spyOn(dynamo, "getItem");
+      getItemSpy = mock.method(dynamo, "getItem");
 
-      dynamo.updateItem = jest.fn(() =>
+      dynamo.updateItem = mock.fn(() =>
         promisify(dynamoUpdateForErrors("someFront1"))
       );
-      updateItemSpy = jest.spyOn(dynamo, "updateItem");
+      updateItemSpy = mock.method(dynamo, "updateItem");
 
       await invoke(kinesisEvent.withoutError, dynamo, postSpy, true, today);
 
-      expect(getItemSpy).toHaveBeenCalledTimes(1);
-      expect(postSpy).toHaveBeenCalledTimes(1);
-      const postSpyCallBody = JSON.parse(postSpy.mock.calls[0][0].body);
+      assert.equal(getItemSpy.mock.callCount(), 1);
+      assert.equal(postSpy.mock.callCount(), 1);
+      const postSpyCallBody = JSON.parse(postSpy.mock.calls[0].arguments[0].body);
 
-      expect(postSpyCallBody).toEqual(
-        expect.objectContaining({
+      assert.partialDeepStrictEqual(
+        postSpyCallBody,
+        {
           event_type: "trigger",
           description: "Front someFront1 failed pressing"
-        })
+        },
       );
 
-      expect(updateItemSpy).toHaveBeenCalledTimes(2);
-      expect(updateItemSpy.mock.calls[0][0]).toEqual(
-        expect.objectContaining({
+      assert.equal(updateItemSpy.mock.callCount(), 2);
+      assert.partialDeepStrictEqual(
+        updateItemSpy.mock.calls[0].arguments[0],
+        {
           TableName: "codeTableName"
-        })
+        },
       );
-      expect(updateItemSpy.mock.calls[1][0].AttributeUpdates.lastSeen).toEqual(
-        expect.objectContaining({
+      assert.partialDeepStrictEqual(
+        updateItemSpy.mock.calls[1].arguments[0].AttributeUpdates.lastSeen,
+        {
           Action: "PUT",
           Value: { N: today.valueOf().toString() }
-        })
+        },
       );
-      expect(updateItemSpy.mock.calls[1][0]).toEqual(
-        expect.objectContaining({
+      assert.partialDeepStrictEqual(
+        updateItemSpy.mock.calls[1].arguments[0],
+        {
           Key: { error: { S: "error" } }
-        })
+        },
       );
     });
 
-    xit("Alerts to PagerDuty if error has been seen recently", async () => {
-      dynamo.getItem = jest.fn(() =>
+    skip("Alerts to PagerDuty if error has been seen recently", async () => {
+      dynamo.getItem = mock.fn(() =>
         promisify(getItemResponse([], today.valueOf().toString(), true))
       );
-      getItemSpy = jest.spyOn(dynamo, "getItem");
-      dynamo.updateItem = jest.fn(() =>
+      getItemSpy = mock.method(dynamo, "getItem");
+      dynamo.updateItem = mock.fn(() =>
         promisify(dynamoUpdateForErrors("someFront2"))
       );
-      updateItemSpy = jest.spyOn(dynamo, "updateItem");
+      updateItemSpy = mock.method(dynamo, "updateItem");
 
       await invoke(kinesisEvent.withoutError, dynamo, postSpy, true, today);
 
-      expect(getItemSpy).toHaveBeenCalledTimes(1);
-      expect(postSpy).toHaveBeenCalledTimes(1);
+      assert.equal(getItemSpy.mock.callCount(), 1);
+      assert.equal(postSpy.mock.callCount(), 1);
 
-      expect(updateItemSpy).toHaveBeenCalledTimes(2);
-      expect(updateItemSpy.mock.calls[1][0]).toEqual(
-        expect.objectContaining({
-          Key: expect.objectContaining({ error: { S: "error" } })
-        })
+      assert.equal(updateItemSpy.mock.callCount(), 2);
+      assert.partialDeepStrictEqual(
+        updateItemSpy.mock.calls[1].arguments[0],
+        {
+          Key: { error: { S: "error" } }
+        },
       );
-      expect(updateItemSpy.mock.calls[1][0]).toEqual(
-        expect.objectContaining({
-          AttributeUpdates: expect.objectContaining({
-            lastSeen: expect.objectContaining({
+      assert.partialDeepStrictEqual(
+        updateItemSpy.mock.calls[1].arguments[0],
+        {
+          AttributeUpdates: {
+            lastSeen: {
               Value: { N: today.valueOf().toString() }
-            })
-          })
-        })
+            }
+          }
+        },
       );
     });
 
     it("Record frontId when error reoccurs", async () => {
-      dynamo.updateItem = jest.fn(() =>
+      dynamo.updateItem = mock.fn(() =>
         promisify(dynamoUpdateForErrors("someFront3"))
       );
-      updateItemSpy = jest.spyOn(dynamo, "updateItem");
+      updateItemSpy = mock.method(dynamo, "updateItem");
 
-      dynamo.getItem = jest.fn(() =>
+      dynamo.getItem = mock.fn(() =>
         promisify(getItemResponse(["testFront"], today.valueOf().toString()))
       );
-      getItemSpy = jest.spyOn(dynamo, "getItem");
+      getItemSpy = mock.method(dynamo, "getItem");
 
       await invoke(kinesisEvent.withoutError, dynamo, postSpy, true, today);
 
-      const secondCall = updateItemSpy.mock.calls[1][0];
-      expect(updateItemSpy).toHaveBeenCalledTimes(2);
-      expect(secondCall).toEqual(
-        expect.objectContaining({
-          AttributeUpdates: expect.objectContaining({
-            affectedFronts: expect.objectContaining({
-              Value: expect.objectContaining({
+      const secondCall = updateItemSpy.mock.calls[1].arguments[0];
+      assert.equal(updateItemSpy.mock.callCount(), 2);
+      assert.partialDeepStrictEqual(
+        secondCall,
+        {
+          AttributeUpdates: {
+            affectedFronts: {
+              Value: {
                 SS: ["testFront", "someFront3"]
-              })
-            })
-          })
-        })
+              }
+            }
+          }
+        },
       );
     });
 
     it("Discard old affected fronts if error is stale", async () => {
-      dynamo.updateItem = jest.fn(() =>
+      dynamo.updateItem = mock.fn(() =>
         promisify(dynamoUpdateForErrors("newBrokenFront"))
       );
-      updateItemSpy = jest.spyOn(dynamo, "updateItem");
+      updateItemSpy = mock.method(dynamo, "updateItem");
 
-      dynamo.getItem = jest.fn(() =>
+      dynamo.getItem = mock.fn(() =>
         promisify(
           getItemResponse(
             ["staleBrokenFront"],
@@ -375,23 +396,24 @@ describe("handler", () => {
         )
       );
 
-      getItemSpy = jest.spyOn(dynamo, "getItem");
+      getItemSpy = mock.method(dynamo, "getItem");
 
       await invoke(kinesisEvent.withoutError, dynamo, postSpy, true, today);
 
-      const secondCall = updateItemSpy.mock.calls[1][0];
+      const secondCall = updateItemSpy.mock.calls[1].arguments[0];
 
-      expect(updateItemSpy).toHaveBeenCalledTimes(2);
-      expect(secondCall).toEqual(
-        expect.objectContaining({
-          AttributeUpdates: expect.objectContaining({
-            affectedFronts: expect.objectContaining({
-              Value: expect.objectContaining({
+      assert.equal(updateItemSpy.mock.callCount(), 2);
+      assert.partialDeepStrictEqual(
+        secondCall,
+        {
+          AttributeUpdates: {
+            affectedFronts: {
+              Value: {
                 SS: ["newBrokenFront"]
-              })
-            })
-          })
-        })
+              }
+            }
+          }
+        },
       );
     });
   });

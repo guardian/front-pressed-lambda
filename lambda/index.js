@@ -4,7 +4,7 @@ import { S3 } from "@aws-sdk/client-s3";
 import { STS } from "@aws-sdk/client-sts";
 import { mapLimit } from "async";
 import { post as postUtil } from "simple-get-promise";
-import errorParser from "./util/errorParser";
+import errorParser from "./util/errorParser.js";
 
 const STAGE = process.env.STAGE || "CODE";
 
